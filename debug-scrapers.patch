@@ -1,0 +1,31 @@
+diff --git a/backend/app/scrapers/carturesti.py b/backend/app/scrapers/carturesti.py
+index 6235008..860163a 100644
+--- a/backend/app/scrapers/carturesti.py
++++ b/backend/app/scrapers/carturesti.py
+@@ -50,6 +50,10 @@ class CarturestiScraper(BookStoreScraper):
+             try:
+                 await page.wait_for_selector("h5.md-title", timeout=8000)
+             except Exception:
++                title = await page.title()
++                html = await page.content()
++                print(f"[carturesti] niciun rezultat. URL={page.url} TITLE={title!r} HTML_LEN={len(html)}")
++                print(f"[carturesti] HTML[:500]={html[:500]!r}")
+                 return offers
+ 
+             raw_items = await page.evaluate(EXTRACT_JS)
+diff --git a/backend/app/scrapers/elefant.py b/backend/app/scrapers/elefant.py
+index a012ce2..a8d6f0d 100644
+--- a/backend/app/scrapers/elefant.py
++++ b/backend/app/scrapers/elefant.py
+@@ -121,7 +121,10 @@ class ElefantScraper(BookStoreScraper):
+                         "div.product-tile", state="attached", timeout=8000
+                     )
+                 except Exception:
+-                    pass
++                    title = await page.title()
++                    html = await page.content()
++                    print(f"[elefant] fara product-tile. URL={page.url} TITLE={title!r} HTML_LEN={len(html)}")
++                    print(f"[elefant] HTML[:500]={html[:500]!r}")
+ 
+                 raw_items = await page.evaluate(EXTRACT_LIST_JS)
+         finally:
