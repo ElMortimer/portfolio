@@ -1,66 +1,78 @@
 from urllib.parse import quote
-import httpx
-from bs4 import BeautifulSoup
+
+from playwright.async_api import Browser
+
 from app.models import BookOffer
 from app.scrapers.base import BookStoreScraper
+
+EXTRACT_JS = """
+() => {
+  const cards = document.querySelectorAll('prod-list-box, prod-grid-box');
+
+  return Array.from(cards).map(card => {
+    const titleEl = card.querySelector('h5.md-title');
+    const authorEl = card.querySelector('div.subtitlu-produs a[href*="/autor/"]');
+    const priceEl = card.querySelector('span.suma');
+    const stockEl = card.querySelector('.productStock');
+    const linkEl = card.querySelector('a.select-item-event');
+
+    let stockStatus = 'unknown';
+    if (stockEl) {
+      const cls = [...stockEl.classList];
+      stockStatus = cls.find(c => ['in-stoc', 'limitat', 'indisponibil'].includes(c)) || 'unknown';
+    }
+
+    return {
+      title: titleEl?.innerText.trim() || null,
+      author: authorEl?.innerText.trim() || null,
+      price: priceEl ? parseFloat(priceEl.getAttribute('content')) : null,
+      stock_status: stockStatus,
+      url: linkEl?.href || null
+    };
+  });
+}
+"""
+
 
 class CarturestiScraper(BookStoreScraper):
     name = "carturesti"
 
-    async def search(self, query: str, browser=None) -> list[BookOffer]:
+    async def search(self, query: str, browser: Browser) -> list[BookOffer]:
         offers: list[BookOffer] = []
-        url = f"https://carturesti.ro/product/search/{quote(query)}"
-        
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-            "Accept-Language": "ro-RO,ro;q=0.9,en-US;q=0.8,en;q=0.7"
-        }
 
+        page = await browser.new_page(
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+        )
         try:
-            async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
-                response = await client.get(url, headers=headers)
-                print(f"[Cărturești] Status HTTP: {response.status_code}, Lungime HTML: {len(response.text)}")
-                
-                if response.status_code != 200:
-                    return offers
-                
-                soup = BeautifulSoup(response.text, 'html.parser')
-                
-                items = soup.select('a[href*="/carte/"], .card, .product-item, div[class*="prod"]')
-                print(f"[Cărturești] Elemente găsite: {len(items)}")
+            url = f"https://carturesti.ro/product/search/{quote(query)}"
+            await page.goto(url, wait_until="networkidle")
 
-                for item in items:
-                    title = item.get('title') or item.get_text(strip=True)
-                    url_prod = item.get('href') if item.name == 'a' else (item.select_one('a')['href'] if item.select_one('a') else None)
-                    
-                    if not url_prod or "/carte/" not in url_prod:
-                        continue
-                        
-                    if title and len(title) > 3:
-                        if not self._is_relevant(title, None, query):
-                            continue
+            try:
+                await page.wait_for_selector("h5.md-title", timeout=8000)
+            except Exception:
+                return offers
 
-                        if url_prod and not url_prod.startswith('http'):
-                            url_prod = f"https://carturesti.ro{url_prod}"
+            raw_items = await page.evaluate(EXTRACT_JS)
+        finally:
+            await page.close()
 
-                        offers.append(BookOffer(
-                            store=self.name,
-                            title=title,
-                            author=None,
-                            price=None,
-                            currency="RON",
-                            available=True,
-                            url=url_prod,
-                        ))
-        except Exception as e:
-            print(f"[Cărturești Error]: {e}")
+        for item in raw_items:
+            if not item.get("title"):
+                continue
+            if not self._is_relevant(item["title"], query):
+                continue
+            if item.get("url") and "/carte/" not in item["url"]:
+                continue
 
-        seen = set()
-        unique_offers = []
-        for o in offers:
-            if o.url not in seen:
-                seen.add(o.url)
-                unique_offers.append(o)
+            offers.append(BookOffer(
+                store=self.name,
+                title=item["title"],
+                author=item.get("author"),
+                price=item.get("price"),
+                currency="RON",
+                available=item.get("stock_status") in ("in-stoc", "limitat"),
+                url=item.get("url"),
+            ))
 
-        return unique_offers[:10]
+        offers.sort(key=lambda o: (o.price is None, o.price))
+        return offers
