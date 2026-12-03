@@ -57,7 +57,11 @@ async def search_all_stores(query: str) -> list[BookOffer]:
     async with async_playwright() as p:
         browser = await p.chromium.launch(
             headless=True,
-            args=["--disable-dev-shm-usage"],
+            # --no-sandbox: necesar în containere restrictive (Render, Heroku,
+            # GitHub Actions etc.) unde Chromium nu are capabilitățile de
+            # kernel (user namespaces) pentru propriul sandbox și refuză să
+            # pornească deloc fără acest flag.
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
         )
         try:
             results_per_store = await asyncio.gather(

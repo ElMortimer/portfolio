@@ -1,3 +1,5 @@
+import traceback
+
 from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -28,8 +30,9 @@ async def search_books(q: str = Query(..., min_length=2)):
             "count": len(results),
             "results": results,
         }
-    except Exception as e:
-        print(f"[EROARE CRITICĂ LA CĂUTARE]: {e}")
+    except Exception:
+        print(f"[EROARE CRITICĂ LA CĂUTARE pentru '{q}']")
+        traceback.print_exc()
         return {
             "query": q,
             "count": 0,
