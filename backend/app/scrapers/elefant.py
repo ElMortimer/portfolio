@@ -1,66 +1,151 @@
 from urllib.parse import quote
-import httpx
-from bs4 import BeautifulSoup
+
+from playwright.async_api import Browser
+
 from app.models import BookOffer
 from app.scrapers.base import BookStoreScraper
+
+# extrage cardurile din pagina de rezultate căutare (multiple produse)
+EXTRACT_LIST_JS = """
+() => {
+  const cards = document.querySelectorAll('div.product-tile:not(.js-product-sold-out)');
+
+  return Array.from(cards).map(card => {
+    const titleEl = card.querySelector('a.product-title');
+    const authorEl = card.querySelector('a.product-manufacturer');
+    const priceEl = card.querySelector('.current-price');
+    const stockEl = card.querySelector('.shipping-info');
+
+    let price = null;
+    if (priceEl) {
+      const raw = priceEl.textContent.replace(/[^0-9,]/g, '').replace(',', '.');
+      price = raw ? parseFloat(raw) : null;
+    }
+
+    let stockClass = null;
+    let stockText = null;
+    if (stockEl) {
+      const cls = [...stockEl.classList];
+      const match = cls.find(c => c.startsWith('shipping-info--'));
+      stockClass = match ? match.replace('shipping-info--', '') : null;
+      stockText = stockEl.querySelector('.shipping-info-title')?.innerText.trim() || null;
+    }
+
+    const available = stockClass === 'in-stoc' || stockText === 'În stoc';
+    const isAudiobook = stockClass === 'audiobook' || stockText === 'Audiobook';
+
+    return {
+      title: titleEl?.innerText.trim() || null,
+      author: authorEl?.innerText.trim() || null,
+      price,
+      available,
+      is_audiobook: isAudiobook,
+      url: titleEl?.href || null
+    };
+  });
+}
+"""
+
+# extrage o singură pagină de produs (când Elefant redirecționează automat
+# pentru un match aproape exact, sărind peste lista de rezultate)
+EXTRACT_SINGLE_PRODUCT_JS = """
+() => {
+  const titleEl = document.querySelector('h1.product-title');
+  const authorEl = document.querySelector('h2.product-brand a');
+  const priceEl = document.querySelector('span.current-price');
+
+  let price = null;
+  if (priceEl) {
+    const raw = priceEl.textContent.replace(/[^0-9,]/g, '').replace(',', '.');
+    price = raw ? parseFloat(raw) : null;
+  }
+
+  // urcăm din priceEl în sus prin DOM până găsim cel mai apropiat .shipping-info,
+  // ca să nu prindem accidental statusul unui produs recomandat afișat mai jos pe pagină
+  let stockEl = null;
+  let node = priceEl;
+  while (node && !stockEl) {
+    stockEl = node.querySelector ? node.querySelector('.shipping-info') : null;
+    node = node.parentElement;
+  }
+
+  let stockClass = null;
+  let stockText = null;
+  if (stockEl) {
+    const cls = [...stockEl.classList];
+    const match = cls.find(c => c.startsWith('shipping-info--'));
+    stockClass = match ? match.replace('shipping-info--', '') : null;
+    stockText = stockEl.querySelector('.shipping-info-title')?.innerText.trim() || null;
+  }
+
+  const available = stockClass === 'in-stoc' || stockText === 'În stoc';
+  const isAudiobook = stockClass === 'audiobook' || stockText === 'Audiobook';
+
+  return [{
+    title: titleEl?.innerText.trim() || null,
+    author: authorEl?.innerText.trim() || null,
+    price,
+    available,
+    is_audiobook: isAudiobook,
+    url: window.location.href
+  }];
+}
+"""
+
 
 class ElefantScraper(BookStoreScraper):
     name = "elefant"
 
-    async def search(self, query: str, browser=None) -> list[BookOffer]:
+    async def search(self, query: str, browser: Browser) -> list[BookOffer]:
         offers: list[BookOffer] = []
-        url = f"https://www.elefant.ro/search?SearchTerm={quote(query)}"
-        
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-            "Accept-Language": "ro-RO,ro;q=0.9,en-US;q=0.8,en;q=0.7"
-        }
 
+        page = await browser.new_page(
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+        )
         try:
-            async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
-                response = await client.get(url, headers=headers)
-                print(f"[Elefant] Status HTTP: {response.status_code}, Lungime HTML: {len(response.text)}")
-                
-                if response.status_code != 200:
-                    return offers
-                
-                soup = BeautifulSoup(response.text, 'html.parser')
-                items = soup.select('a.product-title, a[href*=".html"]')
-                print(f"[Elefant] Elemente găsite: {len(items)}")
+            url = f"https://www.elefant.ro/search?SearchTerm={quote(query)}"
+            await page.goto(url, wait_until="networkidle")
 
-                for item in items:
-                    title = item.get_text(strip=True) or item.get('title')
-                    url_prod = item.get('href')
+            is_single_product = "/search" not in page.url
 
-                    if not title or len(title) < 3:
-                        continue
-                    if "audiobook" in title.lower():
-                        continue
+            if is_single_product:
+                try:
+                    await page.wait_for_selector(".shipping-info", timeout=8000)
+                except Exception:
+                    pass
 
-                    if not self._is_relevant(title, None, query):
-                        continue
+                raw_items = await page.evaluate(EXTRACT_SINGLE_PRODUCT_JS)
+            else:
+                try:
+                    await page.wait_for_selector(
+                        "div.product-tile", state="attached", timeout=8000
+                    )
+                except Exception:
+                    pass
 
-                    if url_prod and not url_prod.startswith('http'):
-                        url_prod = f"https://www.elefant.ro{url_prod}"
+                raw_items = await page.evaluate(EXTRACT_LIST_JS)
+        finally:
+            await page.close()
 
-                    offers.append(BookOffer(
-                        store=self.name,
-                        title=title,
-                        author=None,
-                        price=None,
-                        currency="RON",
-                        available=True,
-                        url=url_prod,
-                    ))
-        except Exception as e:
-            print(f"[Elefant Error]: {e}")
+        for item in raw_items:
+            if not item.get("title"):
+                continue
+            if item.get("is_audiobook"):
+                continue
+            if "audiobook" in item["title"].lower():
+                continue
+            if not self._is_relevant(item["title"], query):
+                continue
 
-        seen = set()
-        unique_offers = []
-        for o in offers:
-            if o.url not in seen:
-                seen.add(o.url)
-                unique_offers.append(o)
+            offers.append(BookOffer(
+                store=self.name,
+                title=item["title"],
+                author=item.get("author"),
+                price=item.get("price"),
+                currency="RON",
+                available=bool(item.get("available")),
+                url=item.get("url"),
+            ))
 
-        return unique_offers[:10]
+        offers.sort(key=lambda o: (o.price is None, o.price))
+        return offers

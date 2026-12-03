@@ -1,5 +1,6 @@
 from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
+
 from app.search import search_all_stores
 
 app = FastAPI(title="Book Finder")
@@ -12,23 +13,25 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
 @app.get("/")
 async def root():
     return {"message": "Book Finder API is running!"}
 
+
 @app.get("/api/search")
 async def search_books(q: str = Query(..., min_length=2)):
     try:
-        results = await search_all_stores(q, None)
+        results = await search_all_stores(q)
         return {
             "query": q,
             "count": len(results),
-            "results": results
+            "results": results,
         }
     except Exception as e:
         print(f"[EROARE CRITICĂ LA CĂUTARE]: {e}")
         return {
             "query": q,
             "count": 0,
-            "results": []
+            "results": [],
         }
