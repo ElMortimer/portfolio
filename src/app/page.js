@@ -20,7 +20,7 @@ export default function Home() {
 
     try {
       // Modificat pentru Next.js
-      const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://portfolio-7ea4.onrender.com";
+      const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://portfolio-22y0.onrender.com";
       const response = await fetch(`${API_URL}/api/search?q=${encodeURIComponent(query)}`);
       
       if (!response.ok) throw new Error("Eroare la conectarea cu serverul");
