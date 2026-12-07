@@ -121,7 +121,10 @@ class ElefantScraper(BookStoreScraper):
                         "div.product-tile", state="attached", timeout=8000
                     )
                 except Exception:
-                    pass
+                    title = await page.title()
+                    html = await page.content()
+                    print(f"[elefant] fara product-tile. URL={page.url} TITLE={title!r} HTML_LEN={len(html)}")
+                    print(f"[elefant] HTML[:500]={html[:500]!r}")
 
                 raw_items = await page.evaluate(EXTRACT_LIST_JS)
         finally:
