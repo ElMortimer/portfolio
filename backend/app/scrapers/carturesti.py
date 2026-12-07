@@ -48,7 +48,14 @@ class CarturestiScraper(BookStoreScraper):
             await page.goto(url, wait_until="networkidle")
 
             try:
-                await page.wait_for_selector("h5.md-title", timeout=20000)
+                # state="attached": primul h5.md-title din pagina poate fi intr-un element
+                # ascuns (slider, meniu), iar asteptarea "visible" ar expira degeaba.
+                # Tintim titlurile din cardurile de produs, cele din care extragem date.
+                await page.wait_for_selector(
+                    "prod-list-box h5.md-title, prod-grid-box h5.md-title",
+                    state="attached",
+                    timeout=20000,
+                )
             except Exception:
                 title = await page.title()
                 try:
