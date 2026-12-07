@@ -43,6 +43,22 @@ class CarturestiScraper(BookStoreScraper):
         page = await browser.new_page(
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
         )
+        # diagnostic: ce cereri de date face pagina si care esueaza
+        api_calls: list[str] = []
+        problems: list[str] = []
+        console_errors: list[str] = []
+
+        def _on_response(r):
+            line = f"{r.status} {r.url[:110]}"
+            if r.request.resource_type in ("xhr", "fetch") and len(api_calls) < 15:
+                api_calls.append(line)
+            if r.status >= 400 and len(problems) < 10:
+                problems.append(f"{r.request.resource_type} {line}")
+
+        page.on("response", _on_response)
+        page.on("requestfailed", lambda r: problems.append(f"FAILED {r.failure} {r.url[:110]}") if len(problems) < 10 else None)
+        page.on("console", lambda m: console_errors.append(m.text[:160]) if m.type == "error" and len(console_errors) < 5 else None)
+
         try:
             url = f"https://carturesti.ro/product/search/{quote(query)}"
             await page.goto(url, wait_until="networkidle")
@@ -65,6 +81,9 @@ class CarturestiScraper(BookStoreScraper):
                     boxes, body = -1, ""
                 print(f"[carturesti] niciun rezultat. URL={page.url} TITLE={title!r} carduri={boxes}")
                 print(f"[carturesti] TEXT[:400]={body[:400]!r}")
+                print(f"[carturesti] XHR/fetch: {api_calls}")
+                print(f"[carturesti] probleme (>=400/esuate): {problems}")
+                print(f"[carturesti] erori consola: {console_errors}")
                 return offers
 
             raw_items = await page.evaluate(EXTRACT_JS)
