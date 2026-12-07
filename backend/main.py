@@ -7,7 +7,7 @@ from collections import defaultdict, deque
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.search import search_all_stores
+from app.search import SCRAPERS, search_all_stores
 
 app = FastAPI(title="Book Finder")
 
@@ -25,6 +25,7 @@ app.add_middleware(
 
 # --- cache: aceeasi cautare nu mai loveste magazinele CACHE_TTL secunde ---
 CACHE_TTL = 600
+CACHE_TTL_PARTIAL = 60   # rezultate la care lipseste cel putin un magazin
 CACHE_MAX = 200
 _cache: dict[str, tuple[float, list]] = {}
 
@@ -60,16 +61,16 @@ def _rate_ok(ip: str) -> bool:
 
 def _cache_get(key: str):
     entry = _cache.get(key)
-    if entry and time.monotonic() - entry[0] < CACHE_TTL:
+    if entry and time.monotonic() < entry[0]:
         return entry[1]
     _cache.pop(key, None)
     return None
 
 
-def _cache_put(key: str, results: list) -> None:
+def _cache_put(key: str, results: list, ttl: int) -> None:
     if len(_cache) >= CACHE_MAX:
         _cache.pop(min(_cache, key=lambda k: _cache[k][0]))
-    _cache[key] = (time.monotonic(), results)
+    _cache[key] = (time.monotonic() + ttl, results)
 
 
 @app.get("/")
@@ -103,6 +104,8 @@ async def search_books(request: Request, q: str = Query(..., min_length=2)):
 
     # nu punem in cache rezultatele goale: pot veni dintr-un blocaj trecator al unui magazin
     if results:
-        _cache_put(key, results)
+        # daca lipseste un magazin (lent sau blocat temporar), pastram rezultatul doar scurt
+        all_stores_present = {r.store for r in results} >= {s.name for s in SCRAPERS}
+        _cache_put(key, results, CACHE_TTL if all_stores_present else CACHE_TTL_PARTIAL)
 
     return {"query": q, "count": len(results), "results": results}

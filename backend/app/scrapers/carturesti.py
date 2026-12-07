@@ -48,7 +48,7 @@ class CarturestiScraper(BookStoreScraper):
             await page.goto(url, wait_until="networkidle")
 
             try:
-                await page.wait_for_selector("h5.md-title", timeout=8000)
+                await page.wait_for_selector("h5.md-title", timeout=20000)
             except Exception:
                 title = await page.title()
                 html = await page.content()
