@@ -1,6 +1,7 @@
 import asyncio
 import re
 import sys
+import time
 import unicodedata
 
 from playwright.async_api import async_playwright
@@ -48,6 +49,24 @@ def _dedupe(offers: list[BookOffer]) -> list[BookOffer]:
     return list(seen.values())
 
 
+async def _run_scraper(scraper, query: str, browser) -> list[BookOffer]:
+    """Ruleaza un scraper, cu o reincercare doar daca a aruncat exceptie
+    (timeout de retea etc.), si logheaza rezultatul si durata."""
+    started = time.monotonic()
+    for attempt in (1, 2):
+        try:
+            offers = await scraper.search(query, browser)
+            _print_warn(
+                f"[search] {scraper.name}: {len(offers)} rezultate "
+                f"in {time.monotonic() - started:.1f}s (incercarea {attempt})"
+            )
+            return offers
+        except Exception as e:
+            _print_warn(f"[search] {scraper.name}: incercarea {attempt} a esuat: {e!r}")
+            if attempt == 2:
+                raise
+
+
 async def search_all_stores(query: str) -> list[BookOffer]:
     all_offers: list[BookOffer] = []
 
@@ -65,7 +84,7 @@ async def search_all_stores(query: str) -> list[BookOffer]:
         )
         try:
             results_per_store = await asyncio.gather(
-                *[scraper.search(query, browser) for scraper in SCRAPERS],
+                *[_run_scraper(scraper, query, browser) for scraper in SCRAPERS],
                 return_exceptions=True,
             )
         finally:
