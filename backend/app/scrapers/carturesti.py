@@ -51,9 +51,13 @@ class CarturestiScraper(BookStoreScraper):
                 await page.wait_for_selector("h5.md-title", timeout=20000)
             except Exception:
                 title = await page.title()
-                html = await page.content()
-                print(f"[carturesti] niciun rezultat. URL={page.url} TITLE={title!r} HTML_LEN={len(html)}")
-                print(f"[carturesti] HTML[:500]={html[:500]!r}")
+                try:
+                    boxes = await page.locator("prod-list-box, prod-grid-box").count()
+                    body = " ".join((await page.inner_text("body")).split())
+                except Exception:
+                    boxes, body = -1, ""
+                print(f"[carturesti] niciun rezultat. URL={page.url} TITLE={title!r} carduri={boxes}")
+                print(f"[carturesti] TEXT[:400]={body[:400]!r}")
                 return offers
 
             raw_items = await page.evaluate(EXTRACT_JS)
