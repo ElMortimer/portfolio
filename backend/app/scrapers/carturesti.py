@@ -59,20 +59,35 @@ class CarturestiScraper(BookStoreScraper):
         page.on("requestfailed", lambda r: problems.append(f"FAILED {r.failure} {r.url[:110]}") if len(problems) < 10 else None)
         page.on("console", lambda m: console_errors.append(m.text[:160]) if m.type == "error" and len(console_errors) < 5 else None)
 
+        cards_selector = "prod-list-box h5.md-title, prod-grid-box h5.md-title"
+
+        async def _wait_cards(timeout_ms: int) -> bool:
+            # state="attached": primul h5.md-title din pagina poate fi intr-un element
+            # ascuns (slider, meniu), iar asteptarea "visible" ar expira degeaba.
+            try:
+                await page.wait_for_selector(cards_selector, state="attached", timeout=timeout_ms)
+                return True
+            except Exception:
+                return False
+
         try:
             url = f"https://carturesti.ro/product/search/{quote(query)}"
             await page.goto(url, wait_until="networkidle")
 
-            try:
-                # state="attached": primul h5.md-title din pagina poate fi intr-un element
-                # ascuns (slider, meniu), iar asteptarea "visible" ar expira degeaba.
-                # Tintim titlurile din cardurile de produs, cele din care extragem date.
-                await page.wait_for_selector(
-                    "prod-list-box h5.md-title, prod-grid-box h5.md-title",
-                    state="attached",
-                    timeout=20000,
-                )
-            except Exception:
+            ok = await _wait_cards(10000)
+            if not ok and any("json-search" in p_ and " 403 " in p_ for p_ in problems):
+                # API-ul de cautare a raspuns 403 (protectia anti-bot a site-ului, intermitenta).
+                # Cookie-urile obtinute la prima incarcare raman in sesiunea paginii, deci o
+                # singura reincarcare dupa o scurta pauza poate trece.
+                print("[carturesti] json-search a primit 403, reincerc o data dupa reload")
+                problems.clear()
+                await page.wait_for_timeout(2500)
+                await page.reload(wait_until="networkidle")
+                ok = await _wait_cards(15000)
+            elif not ok:
+                ok = await _wait_cards(10000)  # randare lenta: mai asteptam putin
+
+            if not ok:
                 title = await page.title()
                 try:
                     boxes = await page.locator("prod-list-box, prod-grid-box").count()
