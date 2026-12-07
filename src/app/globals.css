@@ -1,13 +1,15 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* Fonturile încărcate în layout.js; fără @theme, `font-sans` / `font-serif` rămân cele implicite */
+@theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-playfair), ui-serif, Georgia, serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
 
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+:root {
+  --background: #1a1816;
+  --foreground: #f4f0e6;
 
   --animate-shake: shake 0.4s ease;
   --animate-pop: pop 0.1s ease;
@@ -32,15 +34,36 @@
   100% { transform: rotateX(0deg); }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+/* fundal cu o lumină aurie discretă sus, ca o lampă de bibliotecă */
+.app-bg {
+  background:
+    radial-gradient(60rem 28rem at 50% -8%, rgba(212, 175, 55, 0.11), transparent 62%),
+    radial-gradient(40rem 24rem at 100% 100%, rgba(212, 175, 55, 0.04), transparent 70%),
+    #1a1816;
+}
+
+.text-gold-gradient {
+  background: linear-gradient(180deg, #f3dc8f 0%, #d4af37 55%, #b8932a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: none; }
+}
+
+.animate-fade-up {
+  animation: fade-up 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up { animation: none; }
 }
